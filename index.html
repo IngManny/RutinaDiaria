@@ -7,6 +7,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Mi Rutina">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link id="dynamic-manifest-link" rel="manifest" href="">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon" href="">
+    <link id="favicon-link" rel="icon" type="image/svg+xml" href="">
     <title>Mi Rutina Diaria | PWA Dashboard</title>
 
     <!-- Tailwind CSS -->
@@ -107,6 +111,11 @@
             </div>
 
             <div class="flex items-center gap-2">
+                <button type="button" id="pwa-install-btn" onclick="triggerPWAInstall()"
+                        class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 transition cursor-pointer">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                    <span>Instalar App</span>
+                </button>
                 <span id="pwa-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-zinc-800 text-emerald-400">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     PWA Lista
@@ -2211,12 +2220,155 @@
         // =====================================================================
         // INITIALIZATION & PWA REGISTRATION
         // =====================================================================
+        let deferredInstallPrompt = null;
+
+        function setupDynamicPWAManifestAndIcons() {
+            try {
+                const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                    <defs>
+                        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#10b981"/>
+                            <stop offset="100%" stop-color="#0d9488"/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+                    <path d="M156 264l68 68 136-144" fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>`;
+                const iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+
+                const appleIcon = document.getElementById('apple-touch-icon-link');
+                const favIcon = document.getElementById('favicon-link');
+                if (appleIcon) appleIcon.href = iconDataUrl;
+                if (favIcon) favIcon.href = iconDataUrl;
+
+                const manifestObj = {
+                    name: 'Mi Rutina Diaria',
+                    short_name: 'Rutina',
+                    description: 'Calendario diario, alarmas, evaluación semanal y listas multimedia.',
+                    start_url: window.location.href.split('#')[0],
+                    scope: './',
+                    display: 'standalone',
+                    orientation: 'any',
+                    background_color: '#09090b',
+                    theme_color: '#09090b',
+                    icons: [
+                        {
+                            src: iconDataUrl,
+                            sizes: '192x192',
+                            type: 'image/svg+xml',
+                            purpose: 'any maskable'
+                        },
+                        {
+                            src: iconDataUrl,
+                            sizes: '512x512',
+                            type: 'image/svg+xml',
+                            purpose: 'any maskable'
+                        }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('dynamic-manifest-link');
+                if (manifestLink) {
+                    manifestLink.href = manifestUrl;
+                }
+            } catch (err) {
+                console.warn('Dynamic manifest setup skipped:', err);
+            }
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            const installBtn = document.getElementById('pwa-install-btn');
+            if (installBtn) {
+                installBtn.classList.remove('hidden');
+                installBtn.classList.add('inline-flex');
+            }
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredInstallPrompt = null;
+            const installBtn = document.getElementById('pwa-install-btn');
+            const pwaBadge = document.getElementById('pwa-badge');
+            if (installBtn) {
+                installBtn.classList.add('hidden');
+                installBtn.classList.remove('inline-flex');
+            }
+            if (pwaBadge) {
+                pwaBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>App Instalada`;
+            }
+        });
+
+        async function triggerPWAInstall() {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            try {
+                await deferredInstallPrompt.userChoice;
+            } catch (e) {}
+            deferredInstallPrompt = null;
+            const installBtn = document.getElementById('pwa-install-btn');
+            if (installBtn) {
+                installBtn.classList.add('hidden');
+                installBtn.classList.remove('inline-flex');
+            }
+        }
+
+        function setupCrossTabSync() {
+            window.addEventListener('storage', (event) => {
+                if (!event.key) return;
+                if (event.key === STORAGE_KEYS.TASKS) {
+                    tasksByDate = loadJSON(STORAGE_KEYS.TASKS, {});
+                    renderCalendarHeaderAndStrip();
+                    renderDailyTasks();
+                    updateSurveySummaryFromTasks();
+                    renderWeeklyPieChart();
+                } else if (event.key === STORAGE_KEYS.SURVEYS) {
+                    surveysByDate = loadJSON(STORAGE_KEYS.SURVEYS, {});
+                    loadSurveyForSelectedDate();
+                    renderWeeklyPieChart();
+                } else if (event.key === STORAGE_KEYS.SPOTIFY_LISTS || event.key === STORAGE_KEYS.SPOTIFY_ACTIVE) {
+                    spotifyLists = loadJSON(STORAGE_KEYS.SPOTIFY_LISTS, DEFAULT_SPOTIFY_LISTS);
+                    activeSpotifyId = localStorage.getItem(STORAGE_KEYS.SPOTIFY_ACTIVE) || (spotifyLists[0] && spotifyLists[0].id) || '';
+                    renderSpotifySection();
+                } else if (event.key === STORAGE_KEYS.VIDEO_PLAYLISTS || event.key === STORAGE_KEYS.ACTIVE_VIDEO_PLAYLIST) {
+                    videoPlaylists = loadJSON(STORAGE_KEYS.VIDEO_PLAYLISTS, videoPlaylists);
+                    activeVideoPlaylistId = localStorage.getItem(STORAGE_KEYS.ACTIVE_VIDEO_PLAYLIST) || activeVideoPlaylistId;
+                    const activePl = getActiveVideoPlaylist();
+                    videoQueue = Array.isArray(activePl.videos) ? activePl.videos : [];
+                    currentVideoIndex = typeof activePl.index === 'number' ? activePl.index : 0;
+                    renderVideoPlaylistSelect();
+                    loadVideoAtIndex(currentVideoIndex, false);
+                }
+            });
+        }
+
         function registerInlinePWA() {
+            setupDynamicPWAManifestAndIcons();
+            setupCrossTabSync();
             try {
                 if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
                     const swCode = `
-                        self.addEventListener('install', () => self.skipWaiting());
-                        self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+                        const CACHE_NAME = 'rutina-pwa-cache-v1';
+                        self.addEventListener('install', (event) => {
+                            self.skipWaiting();
+                        });
+                        self.addEventListener('activate', (event) => {
+                            event.waitUntil(self.clients.claim());
+                        });
+                        self.addEventListener('fetch', (event) => {
+                            if (event.request.method !== 'GET') return;
+                            event.respondWith(
+                                fetch(event.request)
+                                    .then((response) => {
+                                        const copy = response.clone();
+                                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+                                        return response;
+                                    })
+                                    .catch(() => caches.match(event.request))
+                            );
+                        });
                     `;
                     const blob = new Blob([swCode], { type: 'application/javascript' });
                     const swUrl = URL.createObjectURL(blob);
